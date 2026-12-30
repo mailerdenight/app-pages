@@ -29,7 +29,7 @@
   try { return localeFrom(localStorage.getItem(storageKey)); } catch { return null; }
  }
  function chooseLocale() {
-  const query = localeFrom(new URLSearchParams(location.search).get("lang"));
+  const query = localeFrom(new URLSearchParams(location.search).get("lang")) || (["#english","#contact-en"].includes(location.hash.toLowerCase()) ? localeFrom("en") : location.hash.toLowerCase() === "#japanese" ? localeFrom("ja") : null);
   if (query || startInPageLocale) return query || pageLocale;
   const languages = navigator.languages || [navigator.language];
   return storedLocale() || languages.map(localeFrom).find(Boolean) || defaultLocale;
@@ -38,6 +38,7 @@
   const text = config.locales[code];
   if (!text) return;
   document.documentElement.lang = code;
+  document.documentElement.dir = code === "ur" ? "rtl" : "ltr";
   const isPrivacy = config.pageType === "privacy";
   const usePageMetadata = code === pageLocale || config.pageType === "home";
   document.title = usePageMetadata ? pageTitle : (isPrivacy ? text.privacyTitle : text.supportTitle) + " | " + text.appName;
@@ -47,6 +48,10 @@
    if (typeof value === "string") element.textContent = value;
   });
   document.querySelectorAll("[data-page-locale]").forEach(element => { element.hidden = element.dataset.pageLocale !== code; });
+  document.querySelectorAll("[data-policy-anchor]").forEach(el => {
+   if (el.closest("[data-page-locale]")?.hidden) el.removeAttribute("id");
+   else el.id = el.dataset.policyAnchor;
+  });
   if (legacyStore) legacyStore.hidden = code === pageLocale;
   const inquiryNote = document.querySelector("[data-inquiry-note]");
   if (inquiryNote) inquiryNote.textContent = code === "ja" ? "相談に不要な氏名、金額、個人情報は記載しないでください。" : ({en:"Please omit names, amounts, and personal information that are unnecessary for your inquiry.",es:"No incluyas nombres, importes ni datos personales que no sean necesarios para tu consulta.",ko:"문의에 필요하지 않은 이름, 금액, 개인정보는 적지 마세요.","zh-Hans":"请勿提供与咨询无关的姓名、金额或个人信息。","zh-Hant":"請勿提供與諮詢無關的姓名、金額或個人資訊。"})[code];
@@ -60,8 +65,18 @@
    article.className = "faq-item";
    const heading = document.createElement("h3");
    heading.textContent = faq.question;
+   if (faq.anchor) article.id = faq.anchor;
+   if (faq.headingAnchor) heading.id = faq.headingAnchor;
    const answer = document.createElement("p");
-   answer.textContent = faq.answer;
+   // Preserve explicit HTTPS reference links without interpreting any HTML.
+   const chunks = faq.answer.split(/(https:\/\/[^\s<>「」『』（）()\[\]，。、；;]+)/g);
+   for (const chunk of chunks) {
+    if (chunk.startsWith("https://")) {
+     const href = chunk.replace(/[.,:!?…]+$/, "");
+     const a = document.createElement("a"); a.href = href; a.textContent = href;
+     answer.append(a, document.createTextNode(chunk.slice(href.length)));
+    } else answer.append(document.createTextNode(chunk));
+   }
    article.append(heading, answer);
    faqList.append(article);
   }
@@ -71,6 +86,8 @@
    const path = "/" + config.slug + "/" + (target === "privacy" || target === "support" ? target + "/" : "");
    const url = new URL(path, location.href);
    url.searchParams.set("lang", code);
+   const previous = new URL(link.href, location.href);
+   if (previous.hash) url.hash = previous.hash;
    link.href = url.href;
   });
   const email = document.querySelector("[data-support-email]");
@@ -94,5 +111,10 @@
  });
  window.addEventListener("popstate", () => render(chooseLocale()));
  render(chooseLocale());
+ const legacyAnchor = location.hash.slice(1);
+ if (legacyAnchor && !["english","japanese"].includes(legacyAnchor)) {
+  const target = document.getElementById(legacyAnchor);
+  if (target) requestAnimationFrame(() => target.scrollIntoView());
+ }
 })();
 
